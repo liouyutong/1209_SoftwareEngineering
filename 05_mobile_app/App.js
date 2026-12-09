@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Alert,Button,FlatList,Pressable,SafeAreaView,StyleSheet,Text,TextInput,View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const DEFAULT_API='http://192.168.8.88/第3組_白鵝交易平台/06_backend_web/api.php';
+const DEFAULT_API='http://107.22.16.147/第3組_白鵝交易平台/06_backend_web/api.php';
 const URL_KEY='@whitegoose/api_url';
 let API=DEFAULT_API,token=null;
 

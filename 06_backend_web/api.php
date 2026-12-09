@@ -94,20 +94,84 @@ case 'characters':
   $sid=intParam($_GET['series_id']??0);$q->execute([$sid,$sid]);out(200,$q->fetchAll());
 case 'products':
   if($method==='GET'){
+    $viewer=null;
+    if(tokenFromRequest()!=='')$viewer=auth($pdo);
     $id=intParam($parts[1]??($_GET['product_id']??0));
-    if($id){$q=$pdo->prepare('SELECT p.*,u.username AS seller_name,s.series_name,c.character_name,(SELECT GROUP_CONCAT(rp.title ORDER BY rp.product_id SEPARATOR \'、\') FROM Product_Bundles pb JOIN Products rp ON rp.product_id=pb.required_product_id WHERE pb.main_product_id=p.product_id) AS required_products FROM Products p JOIN Users u ON u.user_id=p.seller_id LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id WHERE p.product_id=?');$q->execute([$id]);$p=$q->fetch();if(!$p)out(404,['message'=>'商品不存在']);out(200,$p);}
+    if($id){$sql='SELECT p.*,u.username AS seller_name,s.series_name,c.character_name,(SELECT GROUP_CONCAT(rp.title ORDER BY rp.product_id SEPARATOR \'、\') FROM Product_Bundles pb JOIN Products rp ON rp.product_id=pb.required_product_id WHERE pb.main_product_id=p.product_id) AS required_products FROM Products p JOIN Users u ON u.user_id=p.seller_id LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id WHERE p.product_id=? AND p.stock_status<>\'已下架\'';$params=[$id];if($viewer){$sql.=' AND p.seller_id<>?';$params[]=(int)$viewer['user_id'];}$q=$pdo->prepare($sql);$q->execute($params);$p=$q->fetch();if(!$p)out(404,['message'=>'商品不存在']);out(200,$p);}
     $limit=max(1,min(20,intParam($_GET['limit']??20,20)));$offset=max(0,intParam($_GET['offset']??0,0));
-    $where=[];$params=[];
+    $where=['p.stock_status<>\'已下架\''];$params=[];
+    if($viewer){$where[]='p.seller_id<>?';$params[]=(int)$viewer['user_id'];}
     if(isset($_GET['series_id'])){$where[]='p.series_id=?';$params[]=intParam($_GET['series_id']);}
     $sql='SELECT p.*,u.username AS seller_name,s.series_name,c.character_name,(SELECT GROUP_CONCAT(rp.title ORDER BY rp.product_id SEPARATOR \'、\') FROM Product_Bundles pb JOIN Products rp ON rp.product_id=pb.required_product_id WHERE pb.main_product_id=p.product_id) AS required_products FROM Products p JOIN Users u ON u.user_id=p.seller_id LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id';
     if($where)$sql.=' WHERE '.implode(' AND ',$where);$sql.=' ORDER BY p.created_at DESC LIMIT ? OFFSET ?';
     $q=$pdo->prepare($sql);foreach($params as $i=>$v)$q->bindValue($i+1,$v,PDO::PARAM_INT);$q->bindValue(count($params)+1,$limit,PDO::PARAM_INT);$q->bindValue(count($params)+2,$offset,PDO::PARAM_INT);$q->execute();out(200,$q->fetchAll());
   }
-  $u=auth($pdo);$b=readJson();
+  $u=auth($pdo);
   if($method==='POST'){
-    $q=$pdo->prepare('INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity) VALUES(?,?,?,?,?,?,?)');
-    $q->execute([$u['user_id'],$b['series_id']?:null,$b['character_id']?:null,$b['title']??'',$b['description']??'',(float)($b['price']??0),(int)($b['stock_quantity']??1)]);
+    $b=stripos($_SERVER['CONTENT_TYPE']??'','multipart/form-data')===0?$_POST:readJson();
+    $title=is_string($b['title']??null)?trim($b['title']):'';
+    $description=is_string($b['description']??null)?trim($b['description']):'';
+    $priceValue=$b['price']??null;
+    $quantityValue=$b['stock_quantity']??null;
+    if($title===''||textLength($title)>100)out(400,['message'=>'商品名稱須為 1 至 100 個字元']);
+    if(textLength($description)>1000)out(400,['message'=>'商品描述不可超過 1000 個字元']);
+    if(!is_numeric($priceValue)||!is_finite((float)$priceValue)||(float)$priceValue<=0||(float)$priceValue>99999999.99)out(400,['message'=>'價格須大於 0 且不可超過 99,999,999.99']);
+    $priceCents=round((float)$priceValue*100);
+    if(abs((float)$priceValue*100-$priceCents)>0.0001)out(400,['message'=>'價格最多只能有兩位小數']);
+    $quantity=filter_var($quantityValue,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>2147483647]]);
+    if($quantity===false)out(400,['message'=>'庫存數量須為大於 0 的整數']);
+    $seriesId=null;
+    if(($b['series_id']??'')!==''){
+      $seriesId=filter_var($b['series_id'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+      if($seriesId===false)out(400,['message'=>'作品資料不正確']);
+      $q=$pdo->prepare('SELECT 1 FROM Anime_Series WHERE series_id=?');$q->execute([$seriesId]);
+      if(!$q->fetchColumn())out(400,['message'=>'選擇的作品不存在']);
+    }
+    $characterId=null;
+    if(($b['character_id']??'')!==''){
+      $characterId=filter_var($b['character_id'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+      if($characterId===false||$seriesId===null)out(400,['message'=>'請先選擇有效的作品與角色']);
+      $q=$pdo->prepare('SELECT 1 FROM Characters WHERE character_id=? AND series_id=?');$q->execute([$characterId,$seriesId]);
+      if(!$q->fetchColumn())out(400,['message'=>'角色不屬於所選作品']);
+    }
+    $imagePath=null;
+    if(isset($_FILES['image'])&&$_FILES['image']['error']!==UPLOAD_ERR_NO_FILE){
+      $image=$_FILES['image'];
+      if($image['error']!==UPLOAD_ERR_OK)out(400,['message'=>'圖片上傳失敗，請重新選擇圖片']);
+      if(!is_uploaded_file($image['tmp_name']))out(400,['message'=>'上傳的圖片無效']);
+      if($image['size']>5*1024*1024)out(400,['message'=>'圖片大小不可超過 5 MB']);
+      if(!class_exists('finfo'))out(500,['message'=>'伺服器未啟用圖片類型驗證功能']);
+      $mime=(new finfo(FILEINFO_MIME_TYPE))->file($image['tmp_name']);
+      $imageTypes=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp'];
+      if(!isset($imageTypes[$mime]))out(400,['message'=>'圖片格式僅支援 JPEG、PNG 或 WebP']);
+      $imageInfo=@getimagesize($image['tmp_name']);
+      if($imageInfo===false||$imageInfo['mime']!==$mime||(int)$imageInfo[0]<1||(int)$imageInfo[1]<1||(int)$imageInfo[0]>10000||(int)$imageInfo[1]>10000||(int)$imageInfo[0]*(int)$imageInfo[1]>50000000)out(400,['message'=>'圖片內容無效或尺寸過大']);
+      $imageDirectory=__DIR__.'/uploads/product_images';
+      if(!is_dir($imageDirectory)&&!mkdir($imageDirectory,0755,true)&&!is_dir($imageDirectory))out(500,['message'=>'無法建立商品圖片儲存資料夾']);
+      $filename=bin2hex(random_bytes(16)).'.'.$imageTypes[$mime];
+      if(!move_uploaded_file($image['tmp_name'],$imageDirectory.'/'.$filename))out(500,['message'=>'無法儲存商品圖片']);
+      $imagePath='uploads/product_images/'.$filename;
+    }
+    try{
+      $q=$pdo->prepare('INSERT INTO Products(seller_id,series_id,character_id,title,description,image_path,price,stock_quantity) VALUES(?,?,?,?,?,?,?,?)');
+      $q->execute([$u['user_id'],$seriesId,$characterId,$title,$description,$imagePath,number_format($priceCents/100,2,'.',''),$quantity]);
+    }catch(Throwable $e){
+      if($imagePath!==null){$savedImage=__DIR__.'/'.$imagePath;if(is_file($savedImage)&&!unlink($savedImage))error_log('Failed to remove product image after database insert failure: '.$savedImage);}
+      throw $e;
+    }
     out(201,['message'=>'商品刊登成功','product_id'=>$pdo->lastInsertId()]);
+  }
+  if($method==='PUT'){
+    $id=intParam($parts[1]??($_GET['product_id']??0));
+    if($id<1)out(400,['message'=>'商品編號不正確']);
+    $pdo->beginTransaction();
+    $q=$pdo->prepare('SELECT stock_status FROM Products WHERE product_id=? AND seller_id=? FOR UPDATE');$q->execute([$id,$u['user_id']]);$product=$q->fetch();
+    if(!$product){$pdo->rollBack();out(404,['message'=>'找不到你的商品']);}
+    if($product['stock_status']==='已下架'){$pdo->commit();out(200,['message'=>'商品已下架','product_id'=>$id]);}
+    $q=$pdo->prepare('UPDATE Products SET stock_status=\'已下架\' WHERE product_id=? AND seller_id=?');$q->execute([$id,$u['user_id']]);
+    $q=$pdo->prepare('DELETE FROM Cart WHERE product_id=?');$q->execute([$id]);
+    $pdo->commit();
+    out(200,['message'=>'商品已下架，並已從買家購物車移除','product_id'=>$id]);
   }
   break;
 
@@ -170,7 +234,7 @@ case 'support-requests':
 case 'cart':
   $u=auth($pdo);
   if($method==='GET'){ $q=$pdo->prepare('SELECT c.*,p.title,p.price,p.stock_quantity FROM Cart c JOIN Products p ON p.product_id=c.product_id WHERE c.user_id=?');$q->execute([$u['user_id']]);out(200,$q->fetchAll()); }
-  if($method==='POST'){ $b=readJson();$q=$pdo->prepare('INSERT INTO Cart(user_id,product_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=quantity+VALUES(quantity)');$q->execute([$u['user_id'],(int)$b['product_id'],max(1,(int)($b['quantity']??1))]);out(200,['message'=>'已加入購物車']); }
+  if($method==='POST'){ $b=readJson();$productId=intParam($b['product_id']??0);$quantity=max(1,intParam($b['quantity']??1,1));if($productId<1)out(400,['message'=>'商品編號不正確']);$pdo->beginTransaction();$q=$pdo->prepare('SELECT stock_status,stock_quantity FROM Products WHERE product_id=? FOR UPDATE');$q->execute([$productId]);$product=$q->fetch();if(!$product||$product['stock_status']!=='販售中'||(int)$product['stock_quantity']<1){$pdo->rollBack();out(400,['message'=>'商品已下架或目前無法購買']);}$q=$pdo->prepare('INSERT INTO Cart(user_id,product_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=quantity+VALUES(quantity)');$q->execute([$u['user_id'],$productId,$quantity]);$pdo->commit();out(200,['message'=>'已加入購物車']); }
   if($method==='PUT'){ $b=readJson();$q=$pdo->prepare('UPDATE Cart SET quantity=? WHERE cart_id=? AND user_id=?');$q->execute([max(1,(int)$b['quantity']),intParam($b['cart_id']),$u['user_id']]);out(200,['message'=>'數量已更新']); }
   if($method==='DELETE'){ $id=intParam($_GET['cart_id']??0);$q=$pdo->prepare('DELETE FROM Cart WHERE cart_id=? AND user_id=?');$q->execute([$id,$u['user_id']]);out(200,['message'=>'已移除']); }
   break;
@@ -188,7 +252,7 @@ case 'orders':
       $cart=$pdo->prepare('SELECT c.*,p.price,p.stock_quantity,p.title FROM Cart c JOIN Products p ON p.product_id=c.product_id WHERE c.user_id=?');$cart->execute([$u['user_id']]);$items=$cart->fetchAll();
       if(!$items)throw new Exception('購物車為空');
       $total=0;$locked=[];
-      foreach($items as $item){$q=$pdo->prepare('SELECT product_id,price,stock_quantity FROM Products WHERE product_id=? FOR UPDATE');$q->execute([$item['product_id']]);$p=$q->fetch();if(!$p||$p['stock_quantity']<$item['quantity'])throw new Exception('庫存不足：'.$item['title']);$locked[$item['product_id']]=$item;$total+=(float)$p['price']*$item['quantity'];}
+      foreach($items as $item){$q=$pdo->prepare('SELECT product_id,price,stock_quantity,stock_status FROM Products WHERE product_id=? FOR UPDATE');$q->execute([$item['product_id']]);$p=$q->fetch();if(!$p||$p['stock_status']!=='販售中'||$p['stock_quantity']<$item['quantity'])throw new Exception('商品已下架或庫存不足：'.$item['title']);$locked[$item['product_id']]=$item;$total+=(float)$p['price']*$item['quantity'];}
       foreach($items as $item){$bq=$pdo->prepare('SELECT required_product_id FROM Product_Bundles WHERE main_product_id=?');$bq->execute([$item['product_id']]);foreach($bq->fetchAll() as $bundle){if(!isset($locked[(int)$bundle['required_product_id']]))throw new Exception('缺少綁物商品：商品 '.$bundle['required_product_id']);}}
       $q=$pdo->prepare('INSERT INTO Orders(buyer_id,total_amount,payment_status) VALUES(?,?,?)');
       $q->execute([$u['user_id'],$total,'未付款']);$orderId=(int)$pdo->lastInsertId();

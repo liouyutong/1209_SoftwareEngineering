@@ -5,9 +5,11 @@
 ## 結構
 
 - `05_mobile_app/`：Expo React Native App
-- `06_backend_web/`：Apache/PHP REST API 與網頁前後台，含個人庫存查詢
+- `06_backend_web/`：Apache/PHP REST API 與網頁前後台，含商品圖片上傳、商品上架／下架、個人庫存及客服功能
 - `03_database_dump.sql`：資料表、索引與測試資料，包含三位可買可賣的一般使用者
 - `09_support_requests.sql`：客服案件資料表遷移，既有與全新資料庫都需執行
+- `10_product_delisting.sql`：商品下架狀態遷移，既有資料庫需執行
+- `11_product_images.sql`：商品圖片欄位遷移，既有資料庫需執行
 - `02_api_doc.md`：RESTful API 文件
 
 操作步驟、測試帳號與目前功能進度請參考 [`08_操作說明.md`](./08_操作說明.md)。
@@ -24,9 +26,12 @@
 2. 將 `06_backend_web/` 複製或對應到 XAMPP `htdocs/第3組_白鵝交易平台/06_backend_web/`。
 3. 匯入 `03_database_dump.sql`。
 4. 匯入 `09_support_requests.sql`，建立客服案件資料表。
-5. 修改 `06_backend_web/db.ini` 的資料庫帳密；繳交時使用 `db.ini.example`，不要包含雲端真實密碼。
-6. 開啟 `http://localhost/第3組_白鵝交易平台/06_backend_web/login.html`。
-7. 管理員會導向 `admin.html`，一般會員導向 `index.html`。
+5. 匯入 `10_product_delisting.sql`，為既有資料庫加入商品下架狀態。
+6. 匯入 `11_product_images.sql`，為既有商品加入選填圖片欄位。
+7. 確認 Apache 對 `06_backend_web/uploads/` 有寫入權限，讓商品圖片可儲存。
+8. 修改 `06_backend_web/db.ini` 的資料庫帳密；繳交時使用 `db.ini.example`，不要包含雲端真實密碼。
+9. 開啟 `http://localhost/第3組_白鵝交易平台/06_backend_web/login.html`。
+10. 管理員會導向 `admin.html`，一般會員導向 `index.html`。
 
 ## Expo 啟用
 
@@ -39,7 +44,7 @@ npx expo start
 在 App 登入頁填入可從手機連線的公開或區域網路 API URL，例如：
 
 ```text
-http://192.168.8.88/第3組_白鵝交易平台/06_backend_web/api.php
+http://107.22.16.147/第3組_白鵝交易平台/06_backend_web/api.php
 ```
 
 API URL 使用 AsyncStorage 保存，不需重新打包即可修改。
