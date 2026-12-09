@@ -7,6 +7,7 @@
 - `05_mobile_app/`：Expo React Native App
 - `06_backend_web/`：Apache/PHP REST API 與網頁前後台，含個人庫存查詢
 - `03_database_dump.sql`：資料表、索引與測試資料，包含三位可買可賣的一般使用者
+- `09_support_requests.sql`：客服案件資料表遷移，既有與全新資料庫都需執行
 - `02_api_doc.md`：RESTful API 文件
 
 操作步驟、測試帳號與目前功能進度請參考 [`08_操作說明.md`](./08_操作說明.md)。
@@ -22,9 +23,10 @@
 1. 安裝 XAMPP、啟動 Apache 與 MariaDB。
 2. 將 `06_backend_web/` 複製或對應到 XAMPP `htdocs/第3組_白鵝交易平台/06_backend_web/`。
 3. 匯入 `03_database_dump.sql`。
-4. 修改 `06_backend_web/db.ini` 的資料庫帳密；繳交時使用 `db.ini.example`，不要包含雲端真實密碼。
-5. 開啟 `http://localhost/第3組_白鵝交易平台/06_backend_web/login.html`。
-6. 管理員會導向 `admin.html`，一般會員導向 `index.html`。
+4. 匯入 `09_support_requests.sql`，建立客服案件資料表。
+5. 修改 `06_backend_web/db.ini` 的資料庫帳密；繳交時使用 `db.ini.example`，不要包含雲端真實密碼。
+6. 開啟 `http://localhost/第3組_白鵝交易平台/06_backend_web/login.html`。
+7. 管理員會導向 `admin.html`，一般會員導向 `index.html`。
 
 ## Expo 啟用
 

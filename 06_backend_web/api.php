@@ -45,6 +45,7 @@ function auth($pdo){
 }
 function requireAdmin($pdo){$u=auth($pdo);if($u['role']!=='admin')out(403,['message'=>'權限不足']);return $u;}
 function intParam($value,$fallback=0){$v=filter_var($value,FILTER_VALIDATE_INT);return $v===false?$fallback:(int)$v;}
+function textLength($value){if(function_exists('mb_strlen'))return mb_strlen($value,'UTF-8');$length=preg_match_all('/./us',$value);return $length===false?strlen($value):$length;}
 
 $path=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
 $pathInfo=$_SERVER['PATH_INFO']??preg_replace('#^.*?/api\.php#','',$path);
@@ -69,10 +70,18 @@ case 'users':
     $q->execute([hash('sha256',$token),(int)$u['user_id'],$payload['exp']]);out(200,['message'=>'已登出']);
   }
   if($method==='POST'){
-    $b=readJson();if(strlen($b['username']??'')<1||!filter_var($b['email']??'',FILTER_VALIDATE_EMAIL)||strlen($b['password']??'')<6)out(400,['message'=>'註冊資料不完整']);
-    $q=$pdo->prepare('SELECT 1 FROM Users WHERE email=?');$q->execute([$b['email']]);if($q->fetch())out(409,['message'=>'Email 已註冊']);
+    $b=readJson();
+    $username=is_string($b['username']??null)?trim($b['username']):'';
+    $email=is_string($b['email']??null)?trim($b['email']):'';
+    $password=is_string($b['password']??null)?$b['password']:'';
+    $confirmation=is_string($b['password_confirmation']??null)?$b['password_confirmation']:'';
+    if($username===''||textLength($username)>50)out(400,['message'=>'使用者名稱須為 1 至 50 個字元']);
+    if(textLength($email)>100||!filter_var($email,FILTER_VALIDATE_EMAIL))out(400,['message'=>'請輸入有效的 Email']);
+    if(textLength($password)<6)out(400,['message'=>'密碼至少需要 6 個字元']);
+    if($password!==$confirmation)out(400,['message'=>'兩次輸入的密碼不一致']);
+    $q=$pdo->prepare('SELECT 1 FROM Users WHERE email=?');$q->execute([$email]);if($q->fetch())out(409,['message'=>'Email 已註冊']);
     $q=$pdo->prepare('INSERT INTO Users(username,email,password_hash,role) VALUES(?,?,?,\'customer\')');
-    $q->execute([$b['username'],$b['email'],password_hash($b['password'],PASSWORD_BCRYPT)]);
+    $q->execute([$username,$email,password_hash($password,PASSWORD_BCRYPT)]);
     out(201,['message'=>'註冊成功','user_id'=>$pdo->lastInsertId()]);
   }
   if($method==='GET'){ $u=auth($pdo); unset($u['_token'],$u['password_hash']); out(200,$u); }
@@ -107,6 +116,54 @@ case 'inventory':
   if($method==='GET'){
     $q=$pdo->prepare('SELECT p.*,s.series_name,c.character_name FROM Products p LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id WHERE p.seller_id=? ORDER BY p.created_at DESC,p.product_id DESC');
     $q->execute([$u['user_id']]);out(200,$q->fetchAll());
+  }
+  break;
+
+case 'seller-orders':
+  $u=auth($pdo);
+  if($method==='GET'){
+    $q=$pdo->prepare('SELECT o.order_id,o.created_at,o.shipping_status,o.payment_status,b.username AS buyer_name,oi.product_id,p.title,oi.quantity,oi.price_at_purchase,(oi.price_at_purchase*oi.quantity) AS line_total FROM Order_Items oi JOIN Orders o ON o.order_id=oi.order_id JOIN Products p ON p.product_id=oi.product_id JOIN Users b ON b.user_id=o.buyer_id WHERE p.seller_id=? ORDER BY o.created_at DESC,o.order_id DESC,oi.order_item_id ASC');
+    $q->execute([$u['user_id']]);
+    $orders=[];
+    foreach($q->fetchAll() as $row){
+      $orderId=(int)$row['order_id'];
+      if(!isset($orders[$orderId])){
+        $orders[$orderId]=[
+          'order_id'=>$orderId,
+          'created_at'=>$row['created_at'],
+          'shipping_status'=>$row['shipping_status'],
+          'payment_status'=>$row['payment_status'],
+          'buyer_name'=>$row['buyer_name'],
+          'items'=>[]
+        ];
+      }
+      $orders[$orderId]['items'][]=[
+        'product_id'=>(int)$row['product_id'],
+        'title'=>$row['title'],
+        'quantity'=>(int)$row['quantity'],
+        'price_at_purchase'=>$row['price_at_purchase'],
+        'line_total'=>$row['line_total']
+      ];
+    }
+    out(200,array_values($orders));
+  }
+  break;
+
+case 'support-requests':
+  $u=auth($pdo);
+  if($method==='POST'){
+    $b=readJson();
+    $name=is_string($b['contact_name']??null)?trim($b['contact_name']):'';
+    $phone=is_string($b['contact_phone']??null)?trim($b['contact_phone']):'';
+    $email=is_string($b['contact_email']??null)?trim($b['contact_email']):'';
+    $subject=is_string($b['subject']??null)?trim($b['subject']):'';
+    $description=is_string($b['description']??null)?trim($b['description']):'';
+    if($name===''||$phone===''||$subject===''||$description==='')out(400,['message'=>'請填寫姓名、聯絡電話、問題主旨和問題描述']);
+    if(textLength($name)>100||textLength($phone)>30||textLength($email)>254||textLength($subject)>150||textLength($description)>5000)out(400,['message'=>'客服資料超出欄位長度']);
+    if($email!==''&&!filter_var($email,FILTER_VALIDATE_EMAIL))out(400,['message'=>'Email 格式不正確']);
+    $q=$pdo->prepare('INSERT INTO Support_Requests(user_id,contact_name,contact_phone,contact_email,subject,description) VALUES(?,?,?,?,?,?)');
+    $q->execute([$u['user_id'],$name,$phone,$email!==''?$email:null,$subject,$description]);
+    out(201,['message'=>'客服需求已送出','support_request_id'=>(int)$pdo->lastInsertId()]);
   }
   break;
 
@@ -183,6 +240,13 @@ case 'messages':
 case 'staff-users':
   $u=requireAdmin($pdo);if($method==='GET'){$q=$pdo->query('SELECT user_id,username,email,role,status,rating_score,created_at FROM Users');out(200,$q->fetchAll());}
   if($method==='PUT'){$b=readJson();$q=$pdo->prepare('UPDATE Users SET status=? WHERE user_id=?');$q->execute([$b['status']==='suspended'?'suspended':'active',(int)$b['user_id']]);out(200,['message'=>'會員狀態已更新']);}
+  break;
+case 'staff-support-requests':
+  requireAdmin($pdo);
+  if($method==='GET'){
+    $q=$pdo->query('SELECT r.support_request_id,r.contact_name,r.contact_phone,COALESCE(NULLIF(r.contact_email,\'\'),u.email) AS contact_email,r.subject,r.description,r.status,r.created_at,u.username AS account_name FROM Support_Requests r JOIN Users u ON u.user_id=r.user_id ORDER BY r.created_at DESC,r.support_request_id DESC');
+    out(200,$q->fetchAll());
+  }
   break;
 case 'staff-series':
 case 'staff-characters':
