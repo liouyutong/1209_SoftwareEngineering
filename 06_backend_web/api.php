@@ -102,6 +102,14 @@ case 'products':
   }
   break;
 
+case 'inventory':
+  $u=auth($pdo);
+  if($method==='GET'){
+    $q=$pdo->prepare('SELECT p.*,s.series_name,c.character_name FROM Products p LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id WHERE p.seller_id=? ORDER BY p.created_at DESC,p.product_id DESC');
+    $q->execute([$u['user_id']]);out(200,$q->fetchAll());
+  }
+  break;
+
 case 'cart':
   $u=auth($pdo);
   if($method==='GET'){ $q=$pdo->prepare('SELECT c.*,p.title,p.price,p.stock_quantity FROM Cart c JOIN Products p ON p.product_id=c.product_id WHERE c.user_id=?');$q->execute([$u['user_id']]);out(200,$q->fetchAll()); }

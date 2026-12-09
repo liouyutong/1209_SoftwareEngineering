@@ -3,5 +3,5 @@
 05_mobile_app/android/
 05_mobile_app/ios/
 05_mobile_app/dist/*.apk
-!05_mobile_app/dist/WhiteGoose-1.2.5.apk
+!05_mobile_app/dist/WhiteGoose-1.2.6.apk
 06_backend_web/db.ini

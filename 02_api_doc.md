@@ -14,6 +14,7 @@
 |GET/POST/PUT/DELETE|`/cart`|購物車查詢、新增、更新、刪除|
 |GET/POST|`/orders`|訂單查詢與建立|
 |POST|`/payments`|建立付款紀錄|
+|GET|`/inventory`|取得目前登入者刊登商品及即時庫存數量|
 |GET/POST/PUT/DELETE|`/wishes`|許願池查詢、發布、狀態更新、刪除自己的留言（`?wish_id=1`）|
 |POST|`/reviews`|新增評價|
 |GET/POST|`/messages?room_id=1`|2秒輪詢與傳送訊息|

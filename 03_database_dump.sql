@@ -172,7 +172,8 @@ CREATE INDEX idx_revoked_expires ON Revoked_Tokens(expires_at);
 INSERT INTO Users(username,email,password_hash,role) VALUES
 ('系統管理員','admin@whitegoose.com','$2y$10$AZLZE1KV4sNCQHFlJteETOeRKcl.3jWvQNn8Nb/puYD46llYoBfau','admin'),
 ('賣家小白','seller@whitegoose.com','$2y$10$lXgbZ055S.hSbR6axynbF.ae.s5CwUmODY5kdaYVIFWo0fliQ1eGG','customer'),
-('買家小鵝','buyer@whitegoose.com','$2y$10$NRylTkm3a62dS2xSclmTu.nn7U7UcigIKQncoJX6GaWWSKvB4XMiG','customer');
+('買家小鵝','buyer@whitegoose.com','$2y$10$NRylTkm3a62dS2xSclmTu.nn7U7UcigIKQncoJX6GaWWSKvB4XMiG','customer'),
+('交易夥伴','trader@whitegoose.com','$2y$10$WgI0ns/G.YogTPXKBG.rJefd1C.Eb2o/i4YykGTJm0Rf4YqSow8KG','customer');
 
 INSERT INTO Anime_Series(series_name,category_type) VALUES
 ('咒術迴戰','動畫'),('間諜家家酒','漫畫'),('葬送的芙莉蓮','動畫'),('排球少年','動畫');
@@ -189,6 +190,10 @@ INSERT INTO Products(seller_id,series_id,character_id,title,description,price,st
 INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity)
 SELECT 2, ((n-1)%4)+1, ((n-1)%8)+1, CONCAT('動漫周邊收藏品 ',n), '測試商品，支援20筆分頁瀏覽。', 100+n*10, 5+(n%5)
 FROM (SELECT 1 n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14 UNION ALL SELECT 15 UNION ALL SELECT 16 UNION ALL SELECT 17 UNION ALL SELECT 18 UNION ALL SELECT 19 UNION ALL SELECT 20 UNION ALL SELECT 21 UNION ALL SELECT 22 UNION ALL SELECT 23 UNION ALL SELECT 24 UNION ALL SELECT 25) nums;
+
+INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity) VALUES
+(4,1,1,'五條悟透明卡','交易夥伴的庫存示範商品',80,4),
+(4,3,5,'芙莉蓮收藏卡','交易夥伴的庫存示範商品',100,2);
 
 INSERT INTO Product_Images(product_id,image_url,is_primary)
 SELECT product_id,CONCAT('https://placehold.co/600x600/png?text=WhiteGoose-',product_id),TRUE FROM Products;

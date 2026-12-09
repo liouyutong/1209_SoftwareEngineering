@@ -5,9 +5,11 @@
 ## 結構
 
 - `05_mobile_app/`：Expo React Native App
-- `06_backend_web/`：Apache/PHP REST API 與網頁前後台
-- `03_database_dump.sql`：14 張以上關聯表、索引與測試資料
+- `06_backend_web/`：Apache/PHP REST API 與網頁前後台，含個人庫存查詢
+- `03_database_dump.sql`：資料表、索引與測試資料，包含三位可買可賣的一般使用者
 - `02_api_doc.md`：RESTful API 文件
+
+一般使用者同時具備買家與賣家功能。刊登商品的 `seller_id` 與 `stock_quantity` 是庫存的唯一資料來源；訂單成立時會扣減該數量，商品頁與個人庫存頁讀取相同數值。系統管理員帳號另計。
 
 ## 帳號安全
 
