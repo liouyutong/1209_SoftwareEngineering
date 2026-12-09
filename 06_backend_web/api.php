@@ -1,0 +1,186 @@
+<?php
+header('Content-Type: application/json; charset=UTF-8');
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Auth-Token');
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(200); exit; }
+
+$config = parse_ini_file('db.ini');
+if (!$config) { http_response_code(500); echo json_encode(['message'=>'無法讀取 db.ini']); exit; }
+try {
+  $pdo = new PDO(
+    'mysql:host='.$config['host'].';dbname='.$config['dbname'].';charset=utf8mb4;port='.($config['port']??3306),
+    $config['user'], $config['password'],
+    [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]
+  );
+} catch (Throwable $e) { http_response_code(500); echo json_encode(['message'=>'MariaDB連線失敗']); exit; }
+
+const TOKEN_TTL=604800;
+$secret=$config['token_secret'] ?? 'change-this-to-a-long-random-secret';
+function out($status,$data){http_response_code($status);echo json_encode($data,JSON_UNESCAPED_UNICODE);exit;}
+function readJson(){return json_decode(file_get_contents('php://input'),true)?:[];}
+function b64u($v){return rtrim(strtr(base64_encode($v),'+/','-_'),'=');}
+function ub64($v){$padding=(4-(strlen($v)%4))%4;return base64_decode(strtr($v,'-_','+/').str_repeat('=',$padding));}
+function issueToken($uid){global $secret; $body=b64u(json_encode(['uid'=>(int)$uid,'exp'=>time()+TOKEN_TTL])); return $body.'.'.b64u(hash_hmac('sha256',$body,$secret,true));}
+function tokenFromRequest(){
+  $h=$_SERVER['HTTP_AUTHORIZATION']??$_SERVER['REDIRECT_HTTP_AUTHORIZATION']??'';
+  if(preg_match('/^Bearer\s+(.+)$/i',trim($h),$m))return trim($m[1]);
+  return trim($_SERVER['HTTP_X_AUTH_TOKEN']??'');
+}
+function auth($pdo){
+  global $secret;
+  $token=tokenFromRequest();
+  $p=explode('.',$token);
+  if(count($p)!==2)out(401,['message'=>'未登入']);
+  $expected=b64u(hash_hmac('sha256',$p[0],$secret,true));
+  if(!hash_equals($expected,$p[1]))out(401,['message'=>'無效權杖']);
+  $payload=json_decode(ub64($p[0]),true);
+  if(!$payload||($payload['exp']??0)<time())out(401,['message'=>'登入已過期']);
+  $hash=hash('sha256',$token);
+  $q=$pdo->prepare('SELECT 1 FROM Revoked_Tokens WHERE token_hash=?');$q->execute([$hash]);if($q->fetch())out(401,['message'=>'權杖已登出']);
+  $q=$pdo->prepare('SELECT user_id,username,email,role,status FROM Users WHERE user_id=?');$q->execute([(int)$payload['uid']]);$u=$q->fetch();
+  if(!$u)out(401,['message'=>'帳號不存在']);
+  if($u['status']!=='active')out(403,['message'=>'帳號已停用','code'=>'ACCOUNT_SUSPENDED']);
+  $u['_token']=$token; return $u;
+}
+function requireAdmin($pdo){$u=auth($pdo);if($u['role']!=='admin')out(403,['message'=>'權限不足']);return $u;}
+function intParam($value,$fallback=0){$v=filter_var($value,FILTER_VALIDATE_INT);return $v===false?$fallback:(int)$v;}
+
+$path=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
+$pathInfo=$_SERVER['PATH_INFO']??preg_replace('#^.*?/api\.php#','',$path);
+$parts=array_values(array_filter(explode('/',$pathInfo)));
+$resource=$parts[0]??'';
+$method=$_SERVER['REQUEST_METHOD'];
+$action=$_GET['action']??null;
+
+set_exception_handler(function($e){out(500,['message'=>'伺服器錯誤','detail'=>$e->getMessage()]);});
+
+switch($resource){
+case 'users':
+  if($method==='POST'&&$action==='login'){
+    $b=readJson();$q=$pdo->prepare('SELECT * FROM Users WHERE email=?');$q->execute([$b['email']??'']);$u=$q->fetch();
+    if(!$u||!password_verify($b['password']??'',$u['password_hash']))out(401,['message'=>'帳號或密碼錯誤']);
+    if($u['status']!=='active')out(403,['message'=>'帳號已停用']);
+    out(200,['token'=>issueToken($u['user_id']),'user'=>$u,'home'=>$u['role']==='admin'?'admin.html':'index.html']);
+  }
+  if($method==='POST'&&$action==='logout'){
+    $u=auth($pdo);$token=$u['_token'];$payload=json_decode(ub64(explode('.',$token)[0]),true);
+    $q=$pdo->prepare('INSERT IGNORE INTO Revoked_Tokens(token_hash,user_id,expires_at) VALUES(?,?,FROM_UNIXTIME(?))');
+    $q->execute([hash('sha256',$token),(int)$u['user_id'],$payload['exp']]);out(200,['message'=>'已登出']);
+  }
+  if($method==='POST'){
+    $b=readJson();if(strlen($b['username']??'')<1||!filter_var($b['email']??'',FILTER_VALIDATE_EMAIL)||strlen($b['password']??'')<6)out(400,['message'=>'註冊資料不完整']);
+    $q=$pdo->prepare('SELECT 1 FROM Users WHERE email=?');$q->execute([$b['email']]);if($q->fetch())out(409,['message'=>'Email 已註冊']);
+    $q=$pdo->prepare('INSERT INTO Users(username,email,password_hash,role) VALUES(?,?,?,\'customer\')');
+    $q->execute([$b['username'],$b['email'],password_hash($b['password'],PASSWORD_BCRYPT)]);
+    out(201,['message'=>'註冊成功','user_id'=>$pdo->lastInsertId()]);
+  }
+  if($method==='GET'){ $u=auth($pdo); unset($u['_token'],$u['password_hash']); out(200,$u); }
+  break;
+
+case 'series':
+  $q=$pdo->query('SELECT * FROM Anime_Series ORDER BY series_id');out(200,$q->fetchAll());
+case 'characters':
+  $q=$pdo->prepare('SELECT * FROM Characters WHERE (?=0 OR series_id=?) ORDER BY character_name');
+  $sid=intParam($_GET['series_id']??0);$q->execute([$sid,$sid]);out(200,$q->fetchAll());
+case 'products':
+  if($method==='GET'){
+    $id=intParam($parts[1]??($_GET['product_id']??0));
+    if($id){$q=$pdo->prepare('SELECT p.*,u.username AS seller_name,s.series_name,c.character_name,(SELECT GROUP_CONCAT(rp.title ORDER BY rp.product_id SEPARATOR \'、\') FROM Product_Bundles pb JOIN Products rp ON rp.product_id=pb.required_product_id WHERE pb.main_product_id=p.product_id) AS required_products FROM Products p JOIN Users u ON u.user_id=p.seller_id LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id WHERE p.product_id=?');$q->execute([$id]);$p=$q->fetch();if(!$p)out(404,['message'=>'商品不存在']);out(200,$p);}
+    $limit=max(1,min(20,intParam($_GET['limit']??20,20)));$offset=max(0,intParam($_GET['offset']??0,0));
+    $where=[];$params=[];
+    if(isset($_GET['series_id'])){$where[]='p.series_id=?';$params[]=intParam($_GET['series_id']);}
+    $sql='SELECT p.*,u.username AS seller_name,s.series_name,c.character_name,(SELECT GROUP_CONCAT(rp.title ORDER BY rp.product_id SEPARATOR \'、\') FROM Product_Bundles pb JOIN Products rp ON rp.product_id=pb.required_product_id WHERE pb.main_product_id=p.product_id) AS required_products FROM Products p JOIN Users u ON u.user_id=p.seller_id LEFT JOIN Anime_Series s ON s.series_id=p.series_id LEFT JOIN Characters c ON c.character_id=p.character_id';
+    if($where)$sql.=' WHERE '.implode(' AND ',$where);$sql.=' ORDER BY p.created_at DESC LIMIT ? OFFSET ?';
+    $q=$pdo->prepare($sql);foreach($params as $i=>$v)$q->bindValue($i+1,$v,PDO::PARAM_INT);$q->bindValue(count($params)+1,$limit,PDO::PARAM_INT);$q->bindValue(count($params)+2,$offset,PDO::PARAM_INT);$q->execute();out(200,$q->fetchAll());
+  }
+  $u=auth($pdo);$b=readJson();
+  if($method==='POST'){
+    $q=$pdo->prepare('INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity) VALUES(?,?,?,?,?,?,?)');
+    $q->execute([$u['user_id'],$b['series_id']?:null,$b['character_id']?:null,$b['title']??'',$b['description']??'',(float)($b['price']??0),(int)($b['stock_quantity']??1)]);
+    out(201,['message'=>'商品刊登成功','product_id'=>$pdo->lastInsertId()]);
+  }
+  break;
+
+case 'cart':
+  $u=auth($pdo);
+  if($method==='GET'){ $q=$pdo->prepare('SELECT c.*,p.title,p.price,p.stock_quantity FROM Cart c JOIN Products p ON p.product_id=c.product_id WHERE c.user_id=?');$q->execute([$u['user_id']]);out(200,$q->fetchAll()); }
+  if($method==='POST'){ $b=readJson();$q=$pdo->prepare('INSERT INTO Cart(user_id,product_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=quantity+VALUES(quantity)');$q->execute([$u['user_id'],(int)$b['product_id'],max(1,(int)($b['quantity']??1))]);out(200,['message'=>'已加入購物車']); }
+  if($method==='PUT'){ $b=readJson();$q=$pdo->prepare('UPDATE Cart SET quantity=? WHERE cart_id=? AND user_id=?');$q->execute([max(1,(int)$b['quantity']),intParam($b['cart_id']),$u['user_id']]);out(200,['message'=>'數量已更新']); }
+  if($method==='DELETE'){ $id=intParam($_GET['cart_id']??0);$q=$pdo->prepare('DELETE FROM Cart WHERE cart_id=? AND user_id=?');$q->execute([$id,$u['user_id']]);out(200,['message'=>'已移除']); }
+  break;
+
+case 'orders':
+  $u=auth($pdo);
+  if($method==='GET'){
+    $id=intParam($_GET['order_id']??0);
+    if($id){$q=$pdo->prepare('SELECT * FROM Orders WHERE order_id=? AND buyer_id=?');$q->execute([$id,$u['user_id']]);$o=$q->fetch();if(!$o)out(404,['message'=>'訂單不存在']);$q=$pdo->prepare('SELECT * FROM Order_Items WHERE order_id=?');$q->execute([$id]);$o['items']=$q->fetchAll();out(200,$o);}
+    $q=$pdo->prepare('SELECT * FROM Orders WHERE buyer_id=? ORDER BY created_at DESC');$q->execute([$u['user_id']]);out(200,$q->fetchAll());
+  }
+  if($method==='POST'){
+    $b=readJson();$pdo->beginTransaction();
+    try{
+      $cart=$pdo->prepare('SELECT c.*,p.price,p.stock_quantity,p.title FROM Cart c JOIN Products p ON p.product_id=c.product_id WHERE c.user_id=?');$cart->execute([$u['user_id']]);$items=$cart->fetchAll();
+      if(!$items)throw new Exception('購物車為空');
+      $total=0;$locked=[];
+      foreach($items as $item){$q=$pdo->prepare('SELECT product_id,price,stock_quantity FROM Products WHERE product_id=? FOR UPDATE');$q->execute([$item['product_id']]);$p=$q->fetch();if(!$p||$p['stock_quantity']<$item['quantity'])throw new Exception('庫存不足：'.$item['title']);$locked[$item['product_id']]=$item;$total+=(float)$p['price']*$item['quantity'];}
+      foreach($items as $item){$bq=$pdo->prepare('SELECT required_product_id FROM Product_Bundles WHERE main_product_id=?');$bq->execute([$item['product_id']]);foreach($bq->fetchAll() as $bundle){if(!isset($locked[(int)$bundle['required_product_id']]))throw new Exception('缺少綁物商品：商品 '.$bundle['required_product_id']);}}
+      $q=$pdo->prepare('INSERT INTO Orders(buyer_id,total_amount,payment_status) VALUES(?,?,?)');
+      $q->execute([$u['user_id'],$total,'未付款']);$orderId=(int)$pdo->lastInsertId();
+      foreach($items as $item){$q=$pdo->prepare('INSERT INTO Order_Items(order_id,product_id,quantity,price_at_purchase) VALUES(?,?,?,?)');$q->execute([$orderId,$item['product_id'],$item['quantity'],$item['price']]);$q=$pdo->prepare('UPDATE Products SET stock_quantity=stock_quantity-?,stock_status=IF(stock_quantity-?<1,?,?) WHERE product_id=?');$q->execute([$item['quantity'],$item['quantity'],'已售出','販售中',$item['product_id']]);}
+      $pdo->prepare('DELETE FROM Cart WHERE user_id=?')->execute([$u['user_id']]);$pdo->commit();out(201,['message'=>'訂單建立成功','order_id'=>$orderId,'total_amount'=>$total]);
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();out(400,['message'=>$e->getMessage()]);}
+  }
+  break;
+
+case 'payments':
+  $u=auth($pdo);if($method==='POST'){$b=readJson();$q=$pdo->prepare('UPDATE Orders SET payment_status=\'已付款\' WHERE order_id=? AND buyer_id=?');$q->execute([(int)$b['order_id'],$u['user_id']]);if(!$q->rowCount())out(404,['message'=>'訂單不存在']);$q=$pdo->prepare('INSERT INTO Payments(order_id,payment_method,transaction_id,amount,status,paid_at) SELECT order_id,?,?,total_amount,\'已付款\',NOW() FROM Orders WHERE order_id=?');$q->execute([$b['payment_method']??'行動支付','TXN'.time(),(int)$b['order_id']]);out(201,['message'=>'付款完成']);}
+  break;
+
+case 'wishes':
+  if($method==='GET'){$q=$pdo->query('SELECT w.*,u.username,s.series_name FROM Wish_Trades w JOIN Users u ON u.user_id=w.user_id LEFT JOIN Anime_Series s ON s.series_id=w.target_series_id ORDER BY w.created_at DESC');out(200,$q->fetchAll());}
+  $u=auth($pdo);
+  if($method==='DELETE'){
+    $id=intParam($_GET['wish_id']??0);
+    $q=$pdo->prepare('DELETE FROM Wish_Trades WHERE wish_id=? AND user_id=?');
+    $q->execute([$id,$u['user_id']]);
+    if(!$q->rowCount())out(404,['message'=>'留言不存在或無權限刪除']);
+    out(200,['message'=>'留言已刪除']);
+  }
+  $b=readJson();
+  if($method==='POST'){
+    $description=trim((string)($b['description']??''));
+    if($description==='')out(400,['message'=>'請輸入許願內容']);
+    if(function_exists('mb_strlen')&&mb_strlen($description,'UTF-8')>1000)out(400,['message'=>'許願內容不可超過1000字']);
+    $tradeType=$b['trade_type']??'求換';
+    if(!in_array($tradeType,['求換','求購'],true))out(400,['message'=>'許願類型不正確']);
+    $targetSeriesId=isset($b['target_series_id'])&&$b['target_series_id']!==''?(int)$b['target_series_id']:null;
+    $q=$pdo->prepare('INSERT INTO Wish_Trades(user_id,target_series_id,description,trade_type) VALUES(?,?,?,?)');
+    $q->execute([$u['user_id'],$targetSeriesId,$description,$tradeType]);
+    out(201,['message'=>'許願文已發布','wish_id'=>$pdo->lastInsertId()]);
+  }
+  if($method==='PUT'){$id=intParam($_GET['wish_id']??0);$q=$pdo->prepare('UPDATE Wish_Trades SET status=? WHERE wish_id=? AND user_id=?');$q->execute([($_GET['status']??'已達成')==='已達成'?'已達成':'尋找中',$id,$u['user_id']]);out(200,['message'=>'狀態已更新']);}
+  break;
+
+case 'reviews':
+  $u=auth($pdo);$b=readJson();if($method==='POST'){$rating=intParam($b['rating']??0);if($rating<1||$rating>5)out(400,['message'=>'評分須為1-5星']);$q=$pdo->prepare('INSERT INTO Reviews(order_id,reviewer_id,target_user_id,rating,comment) VALUES(?,?,?,?,?)');$q->execute([(int)$b['order_id'],$u['user_id'],(int)$b['target_user_id'],$rating,$b['comment']??'']);out(201,['message'=>'評價已新增']);}
+  break;
+
+case 'messages':
+  $u=auth($pdo);$room=intParam($_GET['room_id']??0);
+  if($method==='GET'){ $q=$pdo->prepare('SELECT * FROM Messages WHERE room_id=? ORDER BY sent_at ASC');$q->execute([$room]);out(200,$q->fetchAll()); }
+  if($method==='POST'){$b=readJson();$receiver=intParam($b['receiver_id']??0);$q=$pdo->prepare('INSERT INTO Messages(room_id,sender_id,receiver_id,product_id,content) VALUES(?,?,?,?,?)');$q->execute([$room,$u['user_id'],$receiver,$b['product_id']?:null,$b['content']??'']);out(201,['message'=>'訊息已送出']);}
+  break;
+
+case 'staff-users':
+  $u=requireAdmin($pdo);if($method==='GET'){$q=$pdo->query('SELECT user_id,username,email,role,status,rating_score,created_at FROM Users');out(200,$q->fetchAll());}
+  if($method==='PUT'){$b=readJson();$q=$pdo->prepare('UPDATE Users SET status=? WHERE user_id=?');$q->execute([$b['status']==='suspended'?'suspended':'active',(int)$b['user_id']]);out(200,['message'=>'會員狀態已更新']);}
+  break;
+case 'staff-series':
+case 'staff-characters':
+case 'staff-products':
+case 'staff-orders':
+  requireAdmin($pdo);out(200,['message'=>'管理端資料可由 /staff-* 路由擴充','resource'=>$resource]);
+default:
+  out(404,['message'=>'Unknown API resource']);
+}

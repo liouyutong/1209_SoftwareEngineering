@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>白鵝管理後台</title><link rel="stylesheet" href="backoffice.css"></head>
+<body><header class="topbar"><h1>白鵝管理後台</h1><button id="logout">登出</button></header><main><h2>會員管理</h2><div id="users"></div><h2>商品管理</h2><button id="reload-products">重新載入商品</button><div id="products" class="grid"></div></main>
+<script>
+const token=sessionStorage.getItem('whitegoose_token');if(!token)location.href='login.html';
+const headers={'Content-Type':'application/json','X-Auth-Token':token};
+async function call(path,opt={}){opt.headers={...headers,...opt.headers};const r=await fetch(path,opt);const d=await r.json();if(!r.ok)throw new Error(d.message||'請求失敗');return d;}
+async function users(){const d=await call('api.php/staff-users');document.querySelector('#users').innerHTML=d.map(u=>`<p>${u.username} / ${u.email} / ${u.role} / ${u.status} <button onclick="toggleUser(${u.user_id},'${u.status==='active'?'suspended':'active'}')">${u.status==='active'?'停用':'啟用'}</button></p>`).join('')}
+window.toggleUser=async(user_id,status)=>{await call('api.php/staff-users',{method:'PUT',body:JSON.stringify({user_id,status})});users()};
+async function products(){const d=await call('api.php/products?limit=20&offset=0');document.querySelector('#products').innerHTML=d.map(p=>`<article class="card"><h3>${p.title}</h3><p>庫存：${p.stock_quantity}</p></article>`).join('')}
+document.querySelector('#logout').onclick=()=>{sessionStorage.clear();location.href='login.html'};document.querySelector('#reload-products').onclick=products;users();products();
+</script></body></html>

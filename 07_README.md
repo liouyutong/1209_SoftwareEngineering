@@ -1,0 +1,39 @@
+# 白鵝(buyer)動漫周邊交易平台
+
+本目錄是依課程 Mode A（React Native + PHP 8 + MariaDB）新建的實作目錄；未修改或覆寫任何原始檔案。
+
+## 結構
+
+- `05_mobile_app/`：Expo React Native App
+- `06_backend_web/`：Apache/PHP REST API 與網頁前後台
+- `03_database_dump.sql`：14 張以上關聯表、索引與測試資料
+- `02_api_doc.md`：RESTful API 文件
+
+## 帳號安全
+
+資料庫匯入後請自行建立或重設測試帳號密碼。請勿在公開環境使用預設帳號，並勿將 `db.ini` 或任何真實密碼、權杖金鑰提交至版本庫。
+
+## 本機啟用
+
+1. 安裝 XAMPP、啟動 Apache 與 MariaDB。
+2. 將 `06_backend_web/` 複製或對應到 XAMPP `htdocs/第3組_白鵝交易平台/06_backend_web/`。
+3. 匯入 `03_database_dump.sql`。
+4. 修改 `06_backend_web/db.ini` 的資料庫帳密；繳交時使用 `db.ini.example`，不要包含雲端真實密碼。
+5. 開啟 `http://localhost/第3組_白鵝交易平台/06_backend_web/login.html`。
+6. 管理員會導向 `admin.html`，一般會員導向 `index.html`。
+
+## Expo 啟用
+
+```powershell
+cd 05_mobile_app
+npm install
+npx expo start
+```
+
+在 App 登入頁填入可從手機連線的公開或區域網路 API URL，例如：
+
+```text
+http://192.168.8.88/第3組_白鵝交易平台/06_backend_web/api.php
+```
+
+API URL 使用 AsyncStorage 保存，不需重新打包即可修改。
