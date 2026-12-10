@@ -295,10 +295,67 @@ case 'reviews':
   $u=auth($pdo);$b=readJson();if($method==='POST'){$rating=intParam($b['rating']??0);if($rating<1||$rating>5)out(400,['message'=>'評分須為1-5星']);$q=$pdo->prepare('INSERT INTO Reviews(order_id,reviewer_id,target_user_id,rating,comment) VALUES(?,?,?,?,?)');$q->execute([(int)$b['order_id'],$u['user_id'],(int)$b['target_user_id'],$rating,$b['comment']??'']);out(201,['message'=>'評價已新增']);}
   break;
 
+case 'conversations':
+  $u=auth($pdo);
+  if($method==='GET'){
+    $q=$pdo->prepare('SELECT r.room_id,CASE WHEN r.customer_id=? THEN r.seller_id ELSE r.customer_id END AS partner_id,p.username AS partner_name,(SELECT m.content FROM Messages m WHERE m.room_id=r.room_id ORDER BY m.message_id DESC LIMIT 1) AS last_message,(SELECT m.sent_at FROM Messages m WHERE m.room_id=r.room_id ORDER BY m.message_id DESC LIMIT 1) AS last_sent_at FROM Chat_Rooms r JOIN Users p ON p.user_id=CASE WHEN r.customer_id=? THEN r.seller_id ELSE r.customer_id END WHERE (r.customer_id=? OR r.seller_id=?) AND r.status=\'open\' ORDER BY COALESCE((SELECT MAX(m.sent_at) FROM Messages m WHERE m.room_id=r.room_id),r.created_at) DESC,r.room_id DESC');
+    $q->execute([$u['user_id'],$u['user_id'],$u['user_id'],$u['user_id']]);
+    out(200,$q->fetchAll());
+  }
+  if($method==='POST'){
+    $b=readJson();$partnerId=intParam($b['user_id']??0);
+    if($partnerId<1||$partnerId===(int)$u['user_id'])out(400,['message'=>'聯絡對象不正確']);
+    $q=$pdo->prepare('SELECT user_id,username FROM Users WHERE user_id=? AND status=\'active\'');
+    $q->execute([$partnerId]);$partner=$q->fetch();
+    if(!$partner)out(404,['message'=>'找不到可聯絡的使用者']);
+    $firstId=min((int)$u['user_id'],$partnerId);$secondId=max((int)$u['user_id'],$partnerId);
+    $pdo->beginTransaction();
+    try{
+      $q=$pdo->prepare('SELECT user_id,status FROM Users WHERE user_id IN (?,?) ORDER BY user_id FOR UPDATE');
+      $q->execute([$firstId,$secondId]);
+      $lockedUsers=$q->fetchAll();
+      if(count($lockedUsers)!==2)throw new RuntimeException('使用者不存在');
+      foreach($lockedUsers as $lockedUser){
+        if((int)$lockedUser['user_id']===$partnerId&&$lockedUser['status']!=='active'){
+          $pdo->rollBack();
+          out(404,['message'=>'找不到可聯絡的使用者']);
+        }
+      }
+      $q=$pdo->prepare('SELECT room_id FROM Chat_Rooms WHERE status=\'open\' AND product_id IS NULL AND ((customer_id=? AND seller_id=?) OR (customer_id=? AND seller_id=?)) ORDER BY room_id LIMIT 1 FOR UPDATE');
+      $q->execute([$firstId,$secondId,$secondId,$firstId]);$room=$q->fetch();
+      if(!$room){
+        $q=$pdo->prepare('INSERT INTO Chat_Rooms(customer_id,seller_id) VALUES(?,?)');
+        $q->execute([$firstId,$secondId]);$roomId=(int)$pdo->lastInsertId();
+      }else{$roomId=(int)$room['room_id'];}
+      $pdo->commit();
+      out(200,['room_id'=>$roomId,'partner_id'=>$partnerId,'partner_name'=>$partner['username']]);
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+  }
+  break;
+
 case 'messages':
   $u=auth($pdo);$room=intParam($_GET['room_id']??0);
-  if($method==='GET'){ $q=$pdo->prepare('SELECT * FROM Messages WHERE room_id=? ORDER BY sent_at ASC');$q->execute([$room]);out(200,$q->fetchAll()); }
-  if($method==='POST'){$b=readJson();$receiver=intParam($b['receiver_id']??0);$q=$pdo->prepare('INSERT INTO Messages(room_id,sender_id,receiver_id,product_id,content) VALUES(?,?,?,?,?)');$q->execute([$room,$u['user_id'],$receiver,$b['product_id']?:null,$b['content']??'']);out(201,['message'=>'訊息已送出']);}
+  if($method==='GET'){
+    if($room<1)out(400,['message'=>'聊天室編號不正確']);
+    $q=$pdo->prepare('SELECT room_id FROM Chat_Rooms WHERE room_id=? AND status=\'open\' AND (customer_id=? OR seller_id=?)');
+    $q->execute([$room,$u['user_id'],$u['user_id']]);
+    if(!$q->fetch())out(404,['message'=>'聊天室不存在或無權限查看']);
+    $q=$pdo->prepare('SELECT m.message_id,m.room_id,m.sender_id,m.receiver_id,m.content,m.sent_at,u.username AS sender_name FROM Messages m JOIN Users u ON u.user_id=m.sender_id WHERE m.room_id=? ORDER BY m.message_id ASC');
+    $q->execute([$room]);out(200,$q->fetchAll());
+  }
+  if($method==='POST'){
+    $b=readJson();$room=intParam($b['room_id']??0);$content=is_string($b['content']??null)?trim($b['content']):'';
+    if($room<1)out(400,['message'=>'聊天室編號不正確']);
+    if($content==='')out(400,['message'=>'請輸入訊息內容']);
+    if(textLength($content)>1000)out(400,['message'=>'訊息不可超過1000字']);
+    $q=$pdo->prepare('SELECT customer_id,seller_id,product_id FROM Chat_Rooms WHERE room_id=? AND status=\'open\' AND (customer_id=? OR seller_id=?)');
+    $q->execute([$room,$u['user_id'],$u['user_id']]);$conversation=$q->fetch();
+    if(!$conversation||$conversation['seller_id']===null)out(404,['message'=>'聊天室不存在或無權限傳送訊息']);
+    $receiverId=(int)$conversation['customer_id']===(int)$u['user_id']?(int)$conversation['seller_id']:(int)$conversation['customer_id'];
+    $q=$pdo->prepare('INSERT INTO Messages(room_id,sender_id,receiver_id,product_id,content) VALUES(?,?,?,?,?)');
+    $q->execute([$room,$u['user_id'],$receiverId,$conversation['product_id'],$content]);
+    out(201,['message'=>'訊息已送出','message_id'=>(int)$pdo->lastInsertId()]);
+  }
   break;
 
 case 'staff-users':
