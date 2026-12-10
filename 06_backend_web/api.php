@@ -389,7 +389,7 @@ case 'messages':
   break;
 
 case 'staff-users':
-  $u=requireAdmin($pdo);if($method==='GET'){$q=$pdo->query('SELECT user_id,username,email,role,status,rating_score,created_at FROM Users');out(200,$q->fetchAll());}
+  $u=requireAdmin($pdo);if($method==='GET'){$q=$pdo->query('SELECT user_id,username,email,role,status,created_at FROM Users');out(200,$q->fetchAll());}
   if($method==='PUT'){$b=readJson();$q=$pdo->prepare('UPDATE Users SET status=? WHERE user_id=?');$q->execute([$b['status']==='suspended'?'suspended':'active',(int)$b['user_id']]);out(200,['message'=>'會員狀態已更新']);}
   break;
 case 'staff-support-requests':

@@ -6,9 +6,6 @@ CREATE TABLE Users (
   username VARCHAR(50) NOT NULL,
   email VARCHAR(100) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
-  avatar_url VARCHAR(255),
-  bio VARCHAR(255),
-  rating_score DECIMAL(3,2) DEFAULT 0,
   role ENUM('customer','admin') NOT NULL DEFAULT 'customer',
   status ENUM('active','suspended') NOT NULL DEFAULT 'active',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

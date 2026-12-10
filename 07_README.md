@@ -22,7 +22,7 @@
 1. 安裝 XAMPP、啟動 Apache 與 MariaDB。
 2. 將 `06_backend_web/` 複製或對應到 XAMPP `htdocs/第3組_白鵝交易平台/06_backend_web/`。
 3. 建立新資料庫時，匯入唯一的 SQL 檔 `03_database_dump.sql`，其中已包含目前功能所需資料表與欄位。
-4. 更新既有資料庫時，不要重新匯入整份 `03_database_dump.sql`；先備份資料，再從該檔只執行資料庫缺少的結構定義。例如 AWS 客服功能缺表時，只執行檔案中的 `CREATE TABLE Support_Requests` 區段。
+4. 更新既有資料庫時，不要重新匯入整份 `03_database_dump.sql`；先備份資料，再套用需要的結構變更。若資料庫仍有 `Users.avatar_url`、`Users.bio`、`Users.rating_score` 欄位，請執行 `ALTER TABLE Users DROP COLUMN avatar_url, DROP COLUMN bio, DROP COLUMN rating_score;`。若仍缺 AWS 客服功能的資料表，只執行檔案中的 `CREATE TABLE Support_Requests` 區段。
 5. 確認 Apache 對 `06_backend_web/uploads/` 有寫入權限，讓商品圖片可儲存。
 6. 修改 `06_backend_web/db.ini` 的資料庫帳密；繳交時使用 `db.ini.example`，不要包含雲端真實密碼。
 7. 開啟 `http://localhost/第3組_白鵝交易平台/06_backend_web/login.html`。
