@@ -182,39 +182,28 @@ CREATE INDEX idx_wishes_series_status ON Wish_Trades(target_series_id,status);
 CREATE INDEX idx_payments_status ON Payments(status);
 CREATE INDEX idx_revoked_expires ON Revoked_Tokens(expires_at);
 
-INSERT INTO Users(username,email,password_hash,role) VALUES
-('系統管理員','admin@whitegoose.com','$2y$10$AZLZE1KV4sNCQHFlJteETOeRKcl.3jWvQNn8Nb/puYD46llYoBfau','admin'),
-('賣家小白','seller@whitegoose.com','$2y$10$lXgbZ055S.hSbR6axynbF.ae.s5CwUmODY5kdaYVIFWo0fliQ1eGG','customer'),
-('買家小鵝','buyer@whitegoose.com','$2y$10$NRylTkm3a62dS2xSclmTu.nn7U7UcigIKQncoJX6GaWWSKvB4XMiG','customer'),
-('交易夥伴','trader@whitegoose.com','$2y$10$WgI0ns/G.YogTPXKBG.rJefd1C.Eb2o/i4YykGTJm0Rf4YqSow8KG','customer');
+INSERT INTO Users(user_id,username,email,password_hash,role) VALUES
+(1,'系統管理員','admin@whitegoose.com','$2y$10$AZLZE1KV4sNCQHFlJteETOeRKcl.3jWvQNn8Nb/puYD46llYoBfau','admin'),
+(2,'賣家小白','seller@whitegoose.com','$2y$10$lXgbZ055S.hSbR6axynbF.ae.s5CwUmODY5kdaYVIFWo0fliQ1eGG','customer'),
+(3,'買家小鵝','buyer@whitegoose.com','$2y$10$NRylTkm3a62dS2xSclmTu.nn7U7UcigIKQncoJX6GaWWSKvB4XMiG','customer');
 
-INSERT INTO Anime_Series(series_name,category_type) VALUES
-('咒術迴戰','動畫'),('間諜家家酒','漫畫'),('葬送的芙莉蓮','動畫'),('排球少年','動畫');
-INSERT INTO Characters(series_id,character_name) VALUES
-(1,'五條悟'),(1,'虎杖悠仁'),(2,'安妮亞'),(2,'約兒'),
-(3,'芙莉蓮'),(3,'費倫'),(4,'日向翔陽'),(4,'影山飛雄');
+INSERT INTO Anime_Series(series_id,series_name,category_type) VALUES
+(1,'PLAVE','????');
 
-INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity) VALUES
-(2,1,1,'五條悟Q版公仔','全新未拆封',680,3),(2,1,2,'虎杖悠仁徽章','雙面亮膜',120,10),
-(2,2,3,'安妮亞抱枕','限量款抱枕',450,5),(2,2,4,'約兒手辦','含展示盒',900,2),
-(2,3,5,'芙莉蓮立牌','壓克力立牌',260,8),(2,3,6,'費倫掛件','含掛繩',180,12),
-(2,4,7,'日向翔陽明信片','隨機十張',150,20),(2,4,8,'影山飛雄襟章','金屬徽章',220,6);
+INSERT INTO Characters(character_id,series_id,character_name) VALUES
+(1,1,'Noah'),(2,1,'Yejun'),(3,1,'Bamby'),(4,1,'Eunho'),(5,1,'Hamin');
 
-INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity)
-SELECT 2, ((n-1)%4)+1, ((n-1)%8)+1, CONCAT('動漫周邊收藏品 ',n), '測試商品，支援20筆分頁瀏覽。', 100+n*10, 5+(n%5)
-FROM (SELECT 1 n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14 UNION ALL SELECT 15 UNION ALL SELECT 16 UNION ALL SELECT 17 UNION ALL SELECT 18 UNION ALL SELECT 19 UNION ALL SELECT 20 UNION ALL SELECT 21 UNION ALL SELECT 22 UNION ALL SELECT 23 UNION ALL SELECT 24 UNION ALL SELECT 25) nums;
+INSERT INTO Products(product_id,seller_id,series_id,character_id,title,description,price,stock_quantity,stock_status,created_at,image_path) VALUES
+(1,2,1,4,'PLAVE 夏日特輯 Eunho 周邊','PLAVE 夏日特輯 Eunho 周邊，商品圖片為提供的夏日特輯照片。',180,1,'販售中','2026-12-10 12:18:30','uploads/product_images/3639661d167f84d6bc7c5c866d10498e.png'),
+(2,2,1,2,'PLAVE Yejun 大頭照周邊','PLAVE Yejun 大頭照周邊，商品圖片為提供的大頭照。',180,1,'販售中','2026-12-10 12:18:30','uploads/product_images/596ff9fc1af9963812decf04d77e1c57.png'),
+(3,2,1,3,'PLAVE Bamby 小卡','PLAVE Bamby 小卡，商品圖片為提供的小卡照片。',150,1,'販售中','2026-12-10 12:18:31','uploads/product_images/11a34c18105f7b75c258727409f76e8b.png'),
+(4,3,1,1,'PLAVE 日專 Noah 單人封面','PLAVE 日專 Noah 單人封面周邊，商品圖片為提供的日專封面照片。',250,1,'販售中','2026-12-10 12:19:31','uploads/product_images/a2432d77ee0ebfbe0730577f5a3af22d.png'),
+(5,3,1,5,'PLAVE Hamin 生日卡','PLAVE Hamin 生日卡周邊，商品圖片為提供的生日卡照片。',180,1,'販售中','2026-12-10 12:19:32','uploads/product_images/486f69af53213dbe6f1be10f3b482402.png');
 
-INSERT INTO Products(seller_id,series_id,character_id,title,description,price,stock_quantity) VALUES
-(4,1,1,'五條悟透明卡','交易夥伴的庫存示範商品',80,4),
-(4,3,5,'芙莉蓮收藏卡','交易夥伴的庫存示範商品',100,2);
-
-INSERT INTO Product_Images(product_id,image_url,is_primary)
-SELECT product_id,CONCAT('https://placehold.co/600x600/png?text=WhiteGoose-',product_id),TRUE FROM Products;
-
-INSERT INTO Product_Bundles(main_product_id,required_product_id) VALUES
-(1,2),(3,4);
-
-INSERT INTO Wish_Trades(user_id,target_series_id,description,trade_type,status) VALUES
-(3,1,'想交換五條悟角色立牌','求換','尋找中'),
-(3,3,'徵求芙莉蓮全新徽章','求購','尋找中'),
-(2,4,'影山飛雄立牌交換日向翔陽','求換','已達成');
+INSERT INTO Wish_Trades(wish_id,user_id,target_series_id,description,trade_type,status,created_at) VALUES
+(1,3,NULL,'想交換 PLAVE Noah 小卡，可用 PLAVE 其他角色周邊交換，細節歡迎討論。','求換','尋找中','2026-12-10 12:19:32'),
+(2,3,NULL,'徵求 PLAVE Yejun 大頭照周邊，有多餘收藏的話歡迎聯繫。','求換','尋找中','2026-12-10 12:19:32'),
+(3,3,NULL,'想用 PLAVE 周邊交換 Hamin 生日卡，交換內容可再討論。','求換','尋找中','2026-12-10 12:19:32'),
+(4,3,NULL,'尋找 PLAVE Bamby 小卡，若有意願交換請留言。','求換','尋找中','2026-12-10 12:19:32'),
+(5,3,NULL,'徵求 PLAVE 夏日特輯 Eunho 周邊，可用其他 PLAVE 角色收藏品交換。','求換','尋找中','2026-12-10 12:19:33'),
+(6,2,NULL,'想換PLAVE周邊，求!','求換','尋找中','2026-12-10 12:22:14');
