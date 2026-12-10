@@ -243,8 +243,38 @@ case 'orders':
   $u=auth($pdo);
   if($method==='GET'){
     $id=intParam($_GET['order_id']??0);
-    if($id){$q=$pdo->prepare('SELECT * FROM Orders WHERE order_id=? AND buyer_id=?');$q->execute([$id,$u['user_id']]);$o=$q->fetch();if(!$o)out(404,['message'=>'訂單不存在']);$q=$pdo->prepare('SELECT * FROM Order_Items WHERE order_id=?');$q->execute([$id]);$o['items']=$q->fetchAll();out(200,$o);}
-    $q=$pdo->prepare('SELECT * FROM Orders WHERE buyer_id=? ORDER BY created_at DESC');$q->execute([$u['user_id']]);out(200,$q->fetchAll());
+    $sql='SELECT o.order_id,o.buyer_id,o.total_amount,o.shipping_status,o.payment_status,o.created_at,oi.order_item_id,oi.product_id,COALESCE(p.title,\'商品已移除\') AS title,oi.quantity,oi.price_at_purchase,(oi.quantity*oi.price_at_purchase) AS line_total FROM Orders o LEFT JOIN Order_Items oi ON oi.order_id=o.order_id LEFT JOIN Products p ON p.product_id=oi.product_id WHERE o.buyer_id=?';
+    if($id)$sql.=' AND o.order_id=?';
+    $sql.=' ORDER BY o.created_at DESC,o.order_id DESC,oi.order_item_id ASC';
+    $q=$pdo->prepare($sql);
+    $q->execute($id?[$u['user_id'],$id]:[$u['user_id']]);
+    $orders=[];
+    foreach($q->fetchAll() as $row){
+      $orderId=(int)$row['order_id'];
+      if(!isset($orders[$orderId])){
+        $orders[$orderId]=[
+          'order_id'=>$orderId,
+          'buyer_id'=>(int)$row['buyer_id'],
+          'total_amount'=>$row['total_amount'],
+          'shipping_status'=>$row['shipping_status'],
+          'payment_status'=>$row['payment_status'],
+          'created_at'=>$row['created_at'],
+          'items'=>[]
+        ];
+      }
+      if($row['order_item_id']!==null){
+        $orders[$orderId]['items'][]=[
+          'order_item_id'=>(int)$row['order_item_id'],
+          'product_id'=>$row['product_id']!==null?(int)$row['product_id']:null,
+          'title'=>$row['title'],
+          'quantity'=>(int)$row['quantity'],
+          'price_at_purchase'=>$row['price_at_purchase'],
+          'line_total'=>$row['line_total']
+        ];
+      }
+    }
+    if($id){$order=reset($orders);if(!$order)out(404,['message'=>'訂單不存在']);out(200,$order);}
+    out(200,array_values($orders));
   }
   if($method==='POST'){
     $b=readJson();$pdo->beginTransaction();

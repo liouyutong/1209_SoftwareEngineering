@@ -12,7 +12,7 @@
 |GET|`/products/{id}`|商品詳情|
 |POST/PUT|`/products`|刊登商品、下架自己的商品（`PUT /products/{id}`）|
 |GET/POST/PUT/DELETE|`/cart`|購物車查詢、新增、更新、刪除|
-|GET/POST|`/orders`|訂單查詢與建立|
+|GET/POST|`/orders`|查詢目前會員訂單（含商品名稱、數量、單價、小計及總額）與建立訂單|
 |POST|`/payments`|建立付款紀錄|
 |GET|`/inventory`|取得目前登入者刊登商品及即時庫存數量|
 |GET|`/seller-orders`|取得目前登入者刊登商品所對應的買家訂單與明細|
@@ -29,6 +29,8 @@
 `POST /products` 需要登入，新增商品歸屬於目前登入的賣家。必填欄位為 `title`、`price`、`stock_quantity`；`series_id`、`character_id`、`description` 與 `image` 可選。含圖片時使用 `multipart/form-data`，圖片限 JPEG、PNG 或 WebP，最大 5 MB；不含圖片時也接受 JSON。名稱最多 100 字、描述最多 1000 字，價格最多兩位小數，庫存須為正整數。舊商品及未上傳圖片的新商品其 `image_path` 為 `NULL`，商品詳情會顯示「無預覽圖片」。賣家可用 `PUT /products/{id}` 下架自己的商品；下架商品會從 Web 庫存畫面隱藏，資料仍保留在 `GET /inventory` API 回應中供其他用戶端使用；商品也不會出現在商品列表或詳情中，並會從買家購物車移除。帶登入權杖讀取 `GET /products` 時，商品列表與詳情也會排除目前登入者自己的商品。
 
 `POST /users` 可建立一般會員，需提供 `username`、`email`、`password` 和 `password_confirmation`；密碼至少 6 個字元，且兩個密碼欄位必須相同。成功回應 `201`，重複 Email 回應 `409`。
+
+`GET /orders` 只回傳目前登入會員的訂單，按訂單分組附上商品明細；`GET /orders?order_id=1` 回傳該會員指定訂單及相同明細。
 
 聊天需登入；對話會在雙方列表中共用，只有聊天室成員能查看或傳送訊息。訊息最多 1000 字，許願池可直接開啟與留言者的聊天室。
 
